@@ -356,28 +356,33 @@ export async function runSeed(): Promise<void> {
       const stationId = stationMap.get(cat.stationSlug) || null;
       for (let iIdx = 0; iIdx < cat.items.length; iIdx++) {
         const [itemName, price] = cat.items[iIdx];
+        const itemImageUrl = `/images/items/${slugify(cat.category)}--${slugify(itemName)}.jpg`;
         await db.query(
           `INSERT INTO menu_items (
             category_id, station_id, name, image_url, base_price, dietary_type,
             is_available, is_enabled, verification_status, verified_at, display_order
           ) VALUES ($1, $2, $3, $4, $5, 'unspecified', TRUE, TRUE, 'verified', NOW(), $6)`,
-          [catId, stationId, itemName, cat.imageUrl, price, iIdx + 1]
+          [catId, stationId, itemName, itemImageUrl, price, iIdx + 1]
         );
       }
     }
   } else {
-    // Backfill default cafe photos for any seeded categories/items missing an image_url
+    // Backfill individual item photos for seeded categories/items
     for (const cat of INITIAL_MENU) {
       await db.query(
         `UPDATE menu_categories SET image_url = $2 WHERE slug = $1 AND COALESCE(image_url, '') = ''`,
         [slugify(cat.category), cat.imageUrl]
       );
-      await db.query(
-        `UPDATE menu_items mi SET image_url = $2
-         FROM menu_categories mc
-         WHERE mi.category_id = mc.id AND mc.slug = $1 AND COALESCE(mi.image_url, '') = ''`,
-        [slugify(cat.category), cat.imageUrl]
-      );
+      for (const [itemName] of cat.items) {
+        const itemImageUrl = `/images/items/${slugify(cat.category)}--${slugify(itemName)}.jpg`;
+        await db.query(
+          `UPDATE menu_items mi SET image_url = $3
+           FROM menu_categories mc
+           WHERE mi.category_id = mc.id AND mc.slug = $1 AND mi.name = $2
+             AND (COALESCE(mi.image_url, '') = '' OR mi.image_url LIKE '/images/menu/%')`,
+          [slugify(cat.category), itemName, itemImageUrl]
+        );
+      }
     }
   }
 
